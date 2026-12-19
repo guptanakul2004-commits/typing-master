@@ -407,13 +407,14 @@ function updateCaretPosition() {
 function startBenchmarkTimer() {
   state.hasStarted = true;
   state.timeElapsed = 0;
+  state.startedAt = performance.now();
   state.wpmHistory = [];
 
   state.timerInterval = setInterval(() => {
-    state.timeElapsed++;
+    state.timeElapsed = Math.floor((performance.now() - state.startedAt) / 1000);
 
     if (state.mode === 'time') {
-      state.timeRemaining--;
+      state.timeRemaining = Math.max(0, state.timeLimit - state.timeElapsed);
       elements.liveTimerVal.textContent = state.timeRemaining;
 
       if (state.timeRemaining <= 0) {
@@ -655,7 +656,8 @@ function finishBenchmark() {
   clearInterval(state.timerInterval);
   state.isFinished = true;
 
-  const durationMin = Math.max(state.timeElapsed / 60, 0.016);
+  const durationSeconds = Math.max(0.1, (performance.now() - state.startedAt) / 1000);
+  const durationMin = Math.max((state.mode === 'time' ? Math.min(durationSeconds, state.timeLimit) : durationSeconds) / 60, 0.0017);
   const netWpm = Math.max(0, Math.round((state.correctKeystrokes / 5) / durationMin));
   const rawWpm = Math.max(0, Math.round((state.totalKeystrokes / 5) / durationMin));
   const accuracy = state.totalKeystrokes > 0 
@@ -784,8 +786,14 @@ function highlightVirtualKey(key, code, isPressed) {
 }
 
 // --- 14. LOCAL STORAGE HISTORY & RECORDS ---
+function readHistory() {
+  try {
+    const value = JSON.parse(localStorage.getItem('typemaster_history') || '[]');
+    return Array.isArray(value) ? value.filter(item => item && Number.isFinite(item.wpm) && Number.isFinite(item.raw) && Number.isFinite(item.acc)).slice(0,20) : [];
+  } catch { return []; }
+}
 function saveTestResult(result) {
-  let history = JSON.parse(localStorage.getItem('typemaster_history') || '[]');
+  let history = readHistory();
   history.unshift(result);
   if (history.length > 20) history = history.slice(0, 20);
   localStorage.setItem('typemaster_history', JSON.stringify(history));
@@ -793,7 +801,7 @@ function saveTestResult(result) {
 }
 
 function renderHistory() {
-  const history = JSON.parse(localStorage.getItem('typemaster_history') || '[]');
+  const history = readHistory();
   if (!elements.historyTableBody) return;
 
   if (history.length === 0) {
@@ -801,16 +809,13 @@ function renderHistory() {
     return;
   }
 
-  elements.historyTableBody.innerHTML = history.map(item => `
-    <tr>
-      <td>${item.date}</td>
-      <td><span class="shortcut-pill">${item.mode}</span></td>
-      <td style="color: var(--accent-primary); font-weight: 800;">${item.wpm} WPM</td>
-      <td>${item.acc}%</td>
-      <td>${item.raw}</td>
-      <td>${item.tier}</td>
-    </tr>
-  `).join('');
+  elements.historyTableBody.replaceChildren(...history.map(item => {
+    const row = document.createElement('tr');
+    for (const value of [item.date,item.mode,item.wpm+' WPM',item.acc+'%',item.raw,item.tier]) {
+      const cell = document.createElement('td'); cell.textContent=String(value ?? ''); row.append(cell);
+    }
+    return row;
+  }));
 }
 
 // --- 15. CONFIG TOOLBAR & EVENT LISTENERS ---
